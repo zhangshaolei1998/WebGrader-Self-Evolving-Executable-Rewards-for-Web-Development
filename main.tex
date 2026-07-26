@@ -14,7 +14,7 @@
 /TemplateVersion (2027.1)
 }
 
-\setcounter{secnumdepth}{1}
+\setcounter{secnumdepth}{0}
 
 \title{WebGrader: Self-Evolving Executable Rewards for Web Development}
 \author{Anonymous Submission}
@@ -218,7 +218,7 @@ WebGrader-RL surpasses o4-mini by 11.36 FSR points and DeepSeek-v4-flash by 4.10
 
 We organize the analysis as a causal chain: the matched reward changes downstream behavior, the evolved grader is more accurate, execution traces identify the operative mechanism, controlled interventions isolate evolution, and independent evaluators test transfer.
 
-\paragraph{1. Downstream gain: the matched reward improves behavior.}
+\paragraph{Downstream gain: the matched reward improves behavior.}
 The controlled base-script comparison improves every WebGen-Bench category (Table~\ref{tab:category-attribution}). Gains range from 4.73 points for data management to 15.20 for design validation, showing that evolution does not exploit a single task type.
 
 \begin{center}
@@ -241,7 +241,7 @@ Design validation & 66.80 & \textbf{82.00} & +15.20\\
 \label{tab:category-attribution}
 \end{center}
 
-\paragraph{2. Grader accuracy: evolution improves recall and specificity.}
+\paragraph{Grader accuracy: evolution improves recall and specificity.}
 On the frozen 20-page Test set, WebGrader detects 136/160 faults while accepting 19/20 clean pages (Table~\ref{tab:verifier}). Relative to the original script, evolution raises fault recall by 20 points and clean specificity by 15, while reducing inconclusive outcomes from 13.3\% to 3.9\%. Precision reaches 99.3\%, so broader coverage does not come from indiscriminate failure prediction.
 
 \begin{center}
@@ -264,7 +264,7 @@ Original script & 80.0 & 65.0 & 96.3 & 13.3\\
 \end{minipage}
 \end{center}
 
-\paragraph{3. Execution mechanism: reach the target and collect decisive evidence.}
+\paragraph{Execution mechanism: reach the target and collect decisive evidence.}
 Mechanistic diagnostics locate the largest gains in strong evidence collection (+15.6), required-observation coverage (+14.9), flow reach (+14.4), and target-action execution (+13.6; Table~\ref{tab:diagnostics}). Thus the final judge receives stronger evidence because the verifier reaches and observes the decisive state.
 
 \begin{center}
@@ -345,7 +345,7 @@ Cross-view & 23 & .739 & .913 & +.174\\
 \label{tab:fault-families}
 \end{center}
 
-\paragraph{4. Evolution: selective composition, not token volume.}
+\paragraph{Evolution: selective composition, not token volume.}
 On the same 50-case Eval budget, a flat prompt applies every discovered rule and consumes 128.5K tokens, yet improves macro-F1 by less than one point over $B_0$ (Table~\ref{tab:budget}). A routed skill graph reaches .9037, and conflict handling further raises F1 to .9248 at 126.7K tokens. The router activates only 1.46 skills per case, with 84.2\% precision, 88.6\% recall, and a 1.1\% invalid-activation rate.
 
 \begin{center}
@@ -406,7 +406,7 @@ Candidate selection is performed on disjoint Eval pages, not on Test. The initia
 \label{fig:cost-profile}
 \end{figure*}
 
-\paragraph{5. Transfer and scale: skills generalize beyond inducing pages.}
+\paragraph{Transfer and scale: skills generalize beyond inducing pages.}
 Individual skills activate across 6--10 application categories and 6--8 flow families. Fixtures transfer across all ten categories and repair 13 cases, while evidence obligations deliver the largest local lift (+.128). This cross-application reuse connects verifier evolution to the broad downstream category gains in Table~\ref{tab:category-attribution}; per-skill counts are reported in the supplement.
 
 \paragraph{The executable reward remains dense at practical scale.}
