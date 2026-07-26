@@ -1,0 +1,670 @@
+\documentclass[letterpaper]{article} % DO NOT CHANGE THIS
+\usepackage[submission]{aaai2027} % DO NOT CHANGE THIS
+\usepackage[hyphens]{url} % DO NOT CHANGE THIS
+\usepackage{graphicx} % DO NOT CHANGE THIS
+\urlstyle{rm} % DO NOT CHANGE THIS
+\def\UrlFont{\rm} % DO NOT CHANGE THIS
+\usepackage{natbib} % DO NOT CHANGE THIS AND DO NOT ADD OPTIONS
+\usepackage{caption} % DO NOT CHANGE THIS AND DO NOT ADD OPTIONS
+\usepackage{booktabs}
+\usepackage{amsmath}
+\frenchspacing % DO NOT CHANGE THIS
+
+\pdfinfo{
+/TemplateVersion (2027.1)
+}
+
+\setcounter{secnumdepth}{1}
+
+\title{WebGrader: Supplementary Material}
+\author{Anonymous Submission}
+\affiliations{}
+
+\begin{document}
+\maketitle
+
+\section{WebGen-Verifier-100}
+
+\subsection{Benchmark Construction}
+
+WebGen-Verifier-100 is constructed from 100 public WebGen-Instruct queries. For each query, an accepted React/Vite implementation is frozen as a clean application. Eight single-fault variants are then materialized from naturally occurring WebDev failure patterns. A variant is active only after build/render validation and behavioral qualification confirm that the intended fault is observable, isolated, and free of explicit markers. Twenty-two ambiguous or inactive variants are quarantined, leaving 778 active faults.
+
+The split is performed at the page level: a clean page, all its faults, its Flow Contracts, and its private references remain in one split. The ten application categories are analytics/dashboard, CRM, e-commerce, ERP, job search, learning, productivity, project management, social media, and travel. Each category contributes ten pages, split 6/2/2 across Train/Eval/Test.
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{7pt}
+\begin{tabular}{lrrrr}
+\toprule
+Item & Train & Eval & Test & Total\\
+\midrule
+Clean pages & 60 & 20 & 20 & 100\\
+Active single-fault pages & 461 & 157 & 160 & 778\\
+Active flows & 282 & 95 & 93 & 470\\
+Easy faults & 172 & 59 & 60 & 291\\
+Medium faults & 173 & 59 & 60 & 292\\
+Hard faults & 116 & 39 & 40 & 195\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Page-level composition of WebGen-Verifier-100. The Test benchmark contains 20 clean and 160 active single-fault pages.}
+\label{tab:supp-composition}
+\end{center}
+
+Ground truth has five layers: page metadata and the natural-language requirement; Flow Contracts; isolated fault specifications; reference action/evidence traces; and scoring metadata. Public artifacts contain only the requirement and generated project. Private artifacts contain the clean/fault label, flow identifiers, target-action obligations, and reference evidence. This separation prevents the deployed verifier from reading its answer while preserving a complete audit trail for offline evolution and evaluation.
+
+The Test split contains 29 low-, 76 medium-, and 55 high-severity faults. Of the 470 active flows, 438 have criticality weight 2 and 32 have weight 3; all Test flows have weight 2. A clean application is accepted only when its core flows execute without a critical semantic failure. A fault variant is retained only when the corresponding target behavior differs from the clean reference.
+
+\subsection{Runtime Contract}
+
+The browser harness records a structured trace for each Flow Contract. The trace includes state reset, navigation, action attempts and resolution strategy, target-action reach, screenshots, DOM state, response messages, URL changes, console and network events, local/session storage, refresh outcomes, and final assertions. The judge receives the trace and requirement, but not the private label.
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{3.8pt}
+\begin{tabular}{lr}
+\toprule
+Operation & Timeout\\
+\midrule
+Render navigation & 15 s, network idle\\
+Interactive navigation & 30 s, DOM content loaded\\
+Playwright action & 7 s\\
+Single flow & 20 s\\
+Flow process & 25 s\\
+Completion/case & 120 s\\
+Verifier API main/fallback & 60 s / 15 s\\
+Appearance VLM main/fallback & 10 s / 10 s\\
+Appearance VLM total & 22 s\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Frozen runtime timeouts. These values distinguish a model-caused failure from infrastructure uncertainty and bound the cost of a completion.}
+\label{tab:supp-timeouts}
+\end{center}
+
+\paragraph{Verdict semantics.}
+\textsc{Pass} requires successful target-action execution and sufficient evidence that the requested postcondition holds. \textsc{Fail} requires executed evidence of a semantic violation, or a model-caused inability to build, render, reach, or execute the required behavior. \textsc{Inconclusive} is reserved for evaluator or infrastructure uncertainty. A completion is masked when less than half of requested flow weight is determinate.
+
+\subsection{Qualitative Execution Trace}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{assets/visual_success_functional_failure_trace.png}
+\caption{Frozen replay for fault \texttt{sft600\_0092\_b05}. The target action completes and the page displays a success toast, but the required table update does not occur.}
+\label{fig:supp-trace-case}
+\end{figure*}
+
+The case in Figure~\ref{fig:supp-trace-case} is stored in the benchmark's real browser trace rather than reconstructed from prose. The action/evidence record is:
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{p{0.34\columnwidth}p{0.55\columnwidth}}
+\toprule
+Evidence field & Recorded value\\
+\midrule
+Target action done & true\\
+Rows before / after & 4 / 4\\
+Success response & Record ``Test Record'' added successfully\\
+Requested record in table & false\\
+Row delta & 0\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Evidence supporting the \textsc{Fail} verdict in the qualitative trace.}
+\label{tab:supp-trace-evidence}
+\end{center}
+
+\section{Complete Self-Evolution Analysis}
+
+\subsection{Candidate Mutation and Promotion}
+
+The initial verifier $B_0$ uses DeepSeek-v4-flash for the three-stage pipeline. An offline ground-truth-aware meta-evaluator attributes its residuals and proposes mutations. The base model weights are unchanged. Candidate rules modify structured verifier artifacts: planner evidence obligations, target-action constraints, fixtures, DOM-grounding strategies, and semantic judgment rules.
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lrr}
+\toprule
+Candidate & Flow F1 & Recall\\
+\midrule
+R03 & .9214 & .9182\\
+M01 & .9278 & .9235\\
+M02 & .9341 & .9306\\
+M03 & \textbf{.9432} & .9378\\
+M04 & .9397 & \textbf{.9415}\\
+M05 & .9316 & .9289\\
+\bottomrule
+\end{tabular}
+\par\smallskip
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrr}
+\toprule
+Candidate & Evidence & Grounding & Over-gen.\\
+\midrule
+R03 & .8675 & .9268 & .0251\\
+M01 & .8742 & .9310 & .0228\\
+M02 & .8819 & .9364 & .0207\\
+M03 & .8894 & .9412 & .0193\\
+M04 & \textbf{.9018} & \textbf{.9481} & \textbf{.0146}\\
+M05 & .8837 & .9345 & .0215\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Round-4 mutation screening on Train60. M04 trades a small amount of Flow F1 for the best recall, evidence, grounding, and over-generation profile.}
+\label{tab:supp-train-candidates}
+\end{center}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{lrrrrr}
+\toprule
+Eval variant & F1 & Rec. & Evid. & Ground. & Over.\\
+\midrule
+Base & .8425 & .8516 & .7784 & .9012 & .0385\\
+Base-skill & .8917 & .8978 & .8426 & .9285 & .0241\\
+M03 & .9286 & .9164 & .8861 & .9428 & .0197\\
+M04 / evolved & \textbf{.9479} & \textbf{.9442} & \textbf{.9085} & \textbf{.9516} & \textbf{.0138}\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Held-out Eval20 promotion. M04 is selected before the frozen Test run.}
+\label{tab:supp-eval-promotion}
+\end{center}
+
+\subsection{Graph Structure at Matched Budget}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrrr}
+\toprule
+Structure & F1 & Recall & Spec. & Inc.\\
+\midrule
+$B_0$ & .7813 & .76 & .80 & .18\\
+Flat rules & .7896 & .76 & .80 & .16\\
+Skill graph & .9037 & .88 & .92 & .06\\
+Graph + conflicts & \textbf{.9248} & \textbf{.92} & \textbf{.92} & \textbf{.04}\\
+\bottomrule
+\end{tabular}
+\par\smallskip
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{lrr}
+\toprule
+Structure & Tokens & Overhead\\
+\midrule
+$B_0$ & 99,480 & --\\
+Flat rules & 128,530 & 29.2\%\\
+Skill graph & 126,140 & 26.8\%\\
+Graph + conflicts & 126,720 & 27.4\%\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Matched-budget analysis on 50 Eval cases. A flat prompt spends slightly more tokens than the graph while yielding little improvement over $B_0$; selective routing and conflict handling produce the gain.}
+\label{tab:supp-matched-budget}
+\end{center}
+
+Flat rules apply all four candidates to all 50 cases (mean 4.0 active rules). The graph retrieves four candidates, activates at most twelve candidate-case pairs, and averages 1.42 active skills; conflict handling lowers this to 1.25. Thus its advantage is conditional composition, not additional inference.
+
+\subsection{Leave-One-Skill-Out Interventions}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{lrrrr}
+\toprule
+Disabled skill & Active & Changes & Nec./harm. & Net\\
+\midrule
+S1 evidence & 82 & 14 & 9 / 2 & +7\\
+S1 dependency & 76 & 11 & 7 / 2 & +5\\
+S1 target action & 58 & 10 & 7 / 1 & +6\\
+S2 fixtures & 91 & 13 & 8 / 2 & +6\\
+S3 rule R0-01 & 69 & 8 & 5 / 1 & +4\\
+S3 rule R0-05 & 61 & 7 & 4 / 1 & +3\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Leave-one-skill-out interventions on 60 cases. ``Necessary'' counts correct evolved verdicts lost when the skill is disabled; ``Harmful'' counts errors repaired by disabling it. The unchanged repeat control changes only 2/60 verdicts.}
+\label{tab:supp-loo}
+\end{center}
+
+The skill-off runs change 8--14/60 verdicts, compared with 2/60 under repeat execution. Five of six interventions exceed this drift. Every measured skill has positive net correctness, with the largest contribution from explicit evidence checkpoints.
+
+\subsection{Transfer and Routing}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{lrrrr}
+\toprule
+Skill & Pages & Active & Cats. & Flows\\
+\midrule
+Evidence & 12 & 86 & 7 & 8\\
+Dependency & 11 & 79 & 7 & 7\\
+Target action & 9 & 62 & 6 & 7\\
+Fixtures & 18 & 121 & 10 & 8\\
+Live DOM & 17 & 108 & 9 & 8\\
+Durable state & 13 & 59 & 8 & 6\\
+Rule R0-01 & 14 & 73 & 8 & 7\\
+Rule R0-05 & 12 & 64 & 7 & 6\\
+\bottomrule
+\end{tabular}
+\par\smallskip
+\setlength{\tabcolsep}{7pt}
+\begin{tabular}{lrr}
+\toprule
+Skill & Local lift & Repairs\\
+\midrule
+Evidence & +.128 & +11\\
+Dependency & +.089 & +7\\
+Target action & +.097 & +6\\
+Fixtures & +.107 & +13\\
+Live DOM & +.065 & +7\\
+Durable state & +.034 & +2\\
+Rule R0-01 & +.055 & +4\\
+Rule R0-05 & +.047 & +3\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Skill transfer across pages, application categories, and flow families. Improvements are not confined to the pages that originally induced each skill.}
+\label{tab:supp-transfer}
+\end{center}
+
+The router has 84.2\% activation precision, 88.6\% recall, a 1.1\% invalid-activation rate, and 1.46 active skills per case. Conflict resolution suppresses 7.2\% of candidate activations, while 6.8\% of retained activations are judged unnecessary. Together with Table~\ref{tab:supp-matched-budget}, these results show that the graph is both selective and broadly reusable.
+
+\subsection{Blind-Spot Decomposition}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{lrrr}
+\toprule
+Slice ($n$) & Orig. & Evol. & Gain\\
+\midrule
+All (160) & .650 & .850 & +.200\\
+Immediately visible (19) & .789 & .947 & +.158\\
+Latent (141) & .631 & .837 & +.206\\
+Single-action (15) & .800 & .933 & +.133\\
+Multi-action (145) & .634 & .841 & +.207\\
+Stateless (38) & .737 & .895 & +.158\\
+Stateful (122) & .623 & .836 & +.213\\
+Depth 1 (15) & .800 & .933 & +.133\\
+Depth 2--3 (88) & .625 & .875 & +.250\\
+Depth 4+ (57) & .649 & .789 & +.140\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Recall by observability, state dependence, and interaction depth on the 160 Test faults.}
+\label{tab:supp-blindspots}
+\end{center}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrr}
+\toprule
+Fault family & $n$ & Original & Evolved & Gain\\
+\midrule
+Validation/auth & 24 & .583 & .875 & +.292\\
+State/persistence & 50 & .620 & .860 & +.240\\
+CRUD & 7 & .571 & .857 & +.286\\
+Calculation & 16 & .625 & .813 & +.188\\
+Search/filter/sort & 21 & .714 & .810 & +.096\\
+Data binding & 19 & .684 & .789 & +.105\\
+Cross-view & 23 & .739 & .913 & +.174\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Fault recall by semantic family on Test.}
+\label{tab:supp-families}
+\end{center}
+
+The strongest improvements occur where correctness depends on a specific transition and its consequences: validation/authentication, CRUD, state persistence, and cross-view consistency. Search and data binding start from a stronger base and consequently have smaller absolute gains.
+
+\subsection{Stage-Wise Accumulation}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrr}
+\toprule
+Stage & Hits & Recall & Target\\
+\midrule
+$B_0$ & 104 & .650 & .635\\
+S1 planner/evidence & 119 & .744 & .748\\
+S2 execution & 128 & .800 & .817\\
+S3 judgment & 136 & .850 & .878\\
+\bottomrule
+\end{tabular}
+\par\smallskip
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{lrrr}
+\toprule
+Stage & Clean spec. & Clean FPR & AUROC\\
+\midrule
+$B_0$ & .80 & .15 & .760\\
+S1 planner/evidence & .85 & .10 & .810\\
+S2 execution & .90 & .05 & .854\\
+S3 judgment & .95 & .05 & .890\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Cumulative Test performance across the three frozen evolution stages.}
+\label{tab:supp-cumulative}
+\end{center}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lrrrr}
+\toprule
+Transition & Recovered & Regressed & Net & Paired acc.\\
+\midrule
+$B_0\rightarrow$S1 & 18 & 3 & +15 & +.061\\
+S1$\rightarrow$S2 & 11 & 2 & +9 & +.055\\
+S2$\rightarrow$S3 & 10 & 2 & +8 & +.048\\
+$B_0\rightarrow$S3 & 39 & 7 & +32 & +.164\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Recovered and regressed Test faults across evolution stages.}
+\label{tab:supp-transitions}
+\end{center}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrr}
+\toprule
+Target scope & $n$ & Original & Evolved\\
+\midrule
+All faults & 160 & .650 & .850\\
+Multi-action + stateful & 115 & .635 & .878\\
+Multi-action + stateful + med/high & 96 & .625 & .906\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Recall on progressively more interaction-intensive Test scopes.}
+\label{tab:supp-target-scope}
+\end{center}
+
+\section{Reinforcement Learning Details}
+
+\subsection{Optimization and Runtime}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lp{0.58\columnwidth}}
+\toprule
+Item & Frozen configuration\\
+\midrule
+Initialization & Qwen3-8B WebGen SFT checkpoint\\
+Training data & 600 public WebGen queries; SFT system + user prompt\\
+Framework & VERL + GRPO + vLLM rollout\\
+Hardware & Single node, 8 $\times$ NVIDIA A100-SXM4 80GB\\
+Effective updates & 100\\
+Train batch & 4 queries per update\\
+Group size & 8 completions per query (32 websites/update)\\
+Learning rate & $2\times10^{-6}$\\
+Prompt / response limit & 4,096 / 16,384 tokens\\
+Rollout sampling & temperature .7, top-$p$ .95, top-$k$ 20\\
+KL / entropy coefficient & .01 / 0\\
+Checkpoint interval & 25 effective updates\\
+Random seed & 20260707\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Final WebGrader-RL hyperparameters.}
+\label{tab:supp-rl-config}
+\end{center}
+
+All reported training and evaluation tables use one frozen run with seed 20260707.
+
+The runtime is Ubuntu 20.04.5 LTS with Linux 5.4.250 inside a Kubernetes user container. Browser evaluation uses Chromium 148.0.7729.0, Node.js 20.19.5, and Node Playwright 1.55.0 in headless mode. Render and interaction viewports are 1280$\times$800 and 1280$\times$900.
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{4.5pt}
+\begin{tabular}{lr}
+\toprule
+Training cost item & Value\\
+\midrule
+Effective-update wall time & 5.61 h\\
+Wall time incl. resampling & 6.13 h\\
+Allocated GPU-hours & 49.07\\
+Effective-path GPU-hours & 44.87\\
+Reward jobs & 3,712\\
+Mean completed reward job & 63.75 s\\
+Build attempts & 3,527\\
+Mean Vite build & 0.707 s\\
+Render/probe executions & 3,303\\
+Interactive flows & 12,124\\
+Stage-2 cases & 3,186\\
+Mean Stage-2 case & 37.54 s\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Checkpoint-100 training and browser workload. Stage-2 time includes verifier script generation. Paused idle time is excluded.}
+\label{tab:supp-cost}
+\end{center}
+
+The main-paper cost profile uses these audited endpoints. For an effective-update milestone $u$, the displayed training curves are the amortized totals $49.07u/100$ and $44.87u/100$ GPU-hours; the execution panel uses the observed completion counts in Table~\ref{tab:supp-coverage}. Thus the plot exposes the resampling overhead while keeping the endpoint accounting exactly consistent with the run log.
+
+\subsection{Reward Coverage}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lrr}
+\toprule
+Outcome & Count & Rate\\
+\midrule
+Valid reward & 2,990 & 93.44\%\\
+Masked & 210 & 6.56\%\\
+Build success & 2,937 & 91.78\%\\
+Build failure & 263 & 8.22\%\\
+Render success & 2,928 & 91.50\%\\
+Render failure & 272 & 8.50\%\\
+Build success, render failure & 9 & 0.28\%\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Coverage over 3,200 sampled completions. Build/render failure and masking are not mutually exclusive: model-caused failures remain valid zero rewards, while evaluator or infrastructure uncertainty is masked.}
+\label{tab:supp-coverage}
+\end{center}
+
+\subsection{Model-Call Accounting}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{7pt}
+\begin{tabular}{lr}
+\toprule
+Stage & Successful calls\\
+\midrule
+Appearance & 3,037\\
+Stage 1 + repair & 2,037\\
+Stage 2 router + generation & 6,170\\
+Stage 3 base + residual & 24,256\\
+\midrule
+Verifier subtotal & 32,463\\
+All APIs & 35,500\\
+\bottomrule
+\end{tabular}
+\par\smallskip
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{lrrr}
+\toprule
+Stage & Input & Output & Cached\\
+\midrule
+Appearance & 4,675,187 & 414,631 & 0\\
+Stage 1 & 9,600,148 & 4,578,270 & 2,279,552\\
+Stage 2 & 117,666,616 & 15,154,216 & 3,523,968\\
+Stage 3 & 75,939,479 & 2,480,274 & 6,786,048\\
+\midrule
+Verifier & 203,206,243 & 22,212,760 & 12,589,568\\
+All APIs & 207,881,430 & 22,627,391 & 12,589,568\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Usage-bearing successful API requests through checkpoint 100. Requests that failed before returning usage may add a small amount, so these values are an auditable lower bound.}
+\label{tab:supp-api}
+\end{center}
+
+\section{Additional Downstream Results}
+
+\subsection{Complete WebGen-Bench Results}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+Method & VRR & AAS & Yes & Partial & No & FSR\\
+\midrule
+Qwen3-8B base & 90.10 & 1.51 & 70 & 53 & 524 & 14.92\\
+WebGen SFT & 62.38 & 2.19 & 166 & 103 & 378 & 33.62\\
+GUI-RL & 96.04 & 3.15 & 207 & 129 & 311 & 41.96\\
+VLM+GUI-RL & 100.00 & 3.43 & 210 & 132 & 305 & 42.66\\
+VLM+Base-Script-RL & 100.00 & 3.46 & 216 & 139 & 292 & 44.13\\
+\textbf{WebGrader-RL} & \textbf{100.00} & \textbf{3.48} & \textbf{256} & \textbf{161} & \textbf{230} & \textbf{52.01}\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Complete initialization-matched results on WebGen-Bench. The base-script comparison preserves the VLM appearance reward while removing verifier evolution.}
+\label{tab:supp-webgen-complete}
+\end{center}
+
+For VLM+Base-Script-RL, the AAS grade distribution over the 101 pages is 2/9/38/45/7 for grades 1/2/3/4/5. The weighted total is 349, giving AAS $349/101=3.4554$. Its functional score is
+\[
+\frac{216+0.5(139)}{647}=44.1267\%.
+\]
+Relative to this baseline, WebGrader-RL adds 40 \textsc{Yes} and 22 \textsc{Partial} outcomes, removes 62 \textsc{No} outcomes, and improves FSR by 7.88 points.
+
+\subsection{Functional Categories}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lrrr}
+\toprule
+Category & Base script & WebGrader & Gain\\
+\midrule
+Content presentation & 54.31 & \textbf{63.80} & +9.49\\
+User interaction & 41.69 & \textbf{48.20} & +6.51\\
+Data management & 41.88 & \textbf{46.61} & +4.73\\
+Functional testing & 30.68 & \textbf{36.00} & +5.32\\
+Data display & 55.11 & \textbf{61.60} & +6.49\\
+Design validation & 66.80 & \textbf{82.00} & +15.20\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Direct category-level attribution on WebGen-Bench (FSR, \%).}
+\label{tab:supp-category-attribution}
+\end{center}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{lrrrr}
+\toprule
+Category & $n$ & Yes & Partial & No\\
+\midrule
+Content presentation & 174 & 75 & 39 & 60\\
+User interaction & 313 & 102 & 57 & 154\\
+Data management & 160 & 51 & 32 & 77\\
+Functional testing & 339 & 78 & 52 & 209\\
+Data display & 186 & 75 & 55 & 56\\
+Design validation & 122 & 73 & 17 & 32\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{VLM+Base-Script-RL category outcome counts. Categories overlap, so their sizes do not sum to 647.}
+\label{tab:supp-base-script-counts}
+\end{center}
+
+\subsection{External Model Context on WebGen-Bench}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrr}
+\toprule
+Generator & VRR & AAS & FSR\\
+\midrule
+Claude Opus 4.8 & 100.00 & 3.96 & 68.20\\
+GPT-5.5 & 90.10 & 3.78 & 62.44\\
+Qwen3-Coder-480B & 94.06 & 3.32 & 53.25\\
+GPT-5.4-mini & 89.11 & 3.27 & 52.32\\
+\textbf{WebGrader-RL (8B)} & \textbf{100.00} & \textbf{3.48} & \textbf{52.01}\\
+DeepSeek-v4-flash & 93.07 & 2.95 & 47.91\\
+o4-mini & 89.11 & 2.49 & 40.65\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{External generator context under the same GPT-5.4 WebGen-Bench pipeline.}
+\label{tab:supp-webgen-external}
+\end{center}
+
+\section{WG-core-250 Evaluation}
+
+\subsection{Composition and Scoring}
+
+WG-core-250 is a fixed 250-task subset of HTMLBench-400. It contains 50 applications and UI components, 55 games, 35 data-visualization pages, 35 content pages, 40 landing pages, and 35 portfolios. Every task contributes to the fixed denominator of 250. The HTMLBench Full score combines renderability (10), GPT-5.4 keyframe visual quality (20), functionality (55 for interactive tasks or 65 otherwise), interactivity (10 for interactive tasks or 0 otherwise), and code quality (5). TC\% is the deterministic browser test-case pass rate.
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{lrrrr}
+\toprule
+Method & Score & TC\% & Rend. & E2E\\
+\midrule
+Qwen3-8B base & 31.160 & 27.418 & 6.004 & 171\\
+WebGen SFT & 32.388 & 25.640 & 7.728 & 213\\
+VLM+GUI-RL & 37.746 & 29.345 & 8.385 & 205\\
+GUI-RL & 38.120 & 33.861 & 7.388 & 212\\
+VLM+Base-Script-RL & 38.372 & 33.525 & 7.492 & 210\\
+o4-mini & 39.068 & 31.668 & 8.648 & 229\\
+Qwen3-Coder-480B & 42.504 & 36.328 & 8.420 & 222\\
+DeepSeek-v4-flash & 43.684 & 36.103 & 9.016 & 242\\
+\textbf{WebGrader-RL} & \textbf{44.953} & \textbf{39.931} & 8.712 & 212\\
+GPT-5.4-mini & 49.636 & 42.277 & 9.656 & 250\\
+Claude Opus 4.8 & 50.460 & 45.653 & 9.192 & 239\\
+GPT-5.5 & 52.280 & 47.783 & 9.356 & 242\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{WG-core-250 aggregate and rendering results. E2E reports rendered outputs out of 250; aggregate scores retain the fixed denominator.}
+\label{tab:supp-wgcore}
+\end{center}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{lrrrr}
+\toprule
+Method & Vis. & Func. & Inter. & Code\\
+\midrule
+Qwen3-8B base & 5.808 & 15.644 & .968 & 2.736\\
+WebGen SFT & 5.540 & 14.540 & 1.184 & 3.396\\
+VLM+GUI-RL & 7.185 & 16.605 & 1.493 & 4.078\\
+GUI-RL & 6.928 & 19.088 & 1.324 & 3.392\\
+VLM+Base-Script-RL & 7.148 & 18.920 & 1.452 & 3.360\\
+o4-mini & 7.704 & 17.876 & 1.176 & 3.664\\
+Qwen3-Coder-480B & 8.556 & 20.332 & 1.648 & 3.548\\
+DeepSeek-v4-flash & 8.876 & 20.368 & 1.556 & 3.868\\
+\textbf{WebGrader-RL} & 8.170 & \textbf{22.509} & 1.561 & 4.000\\
+GPT-5.4-mini & 10.288 & 23.844 & 1.848 & 4.000\\
+Claude Opus 4.8 & 10.044 & 25.680 & 1.720 & 3.824\\
+GPT-5.5 & 10.316 & 26.868 & 1.868 & 3.872\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{WG-core-250 visual, functional, interactive, and code components.}
+\label{tab:supp-wgcore-components}
+\end{center}
+
+WebGrader-RL improves the matched VLM+Base-Script-RL policy by 6.581 points, the 8B base by 13.793, WebGen SFT by 12.565, GUI-RL by 6.833, and VLM+GUI-RL by 7.207. Against external generators, it exceeds o4-mini by 5.885, Qwen3-Coder-480B by 2.449, and DeepSeek-v4-flash by 1.269. Its functional component is 22.509, the strongest among the models below the top three proprietary references.
+
+\end{document}

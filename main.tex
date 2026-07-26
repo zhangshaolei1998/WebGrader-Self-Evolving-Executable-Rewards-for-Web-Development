@@ -1,0 +1,435 @@
+\documentclass[letterpaper]{article} % DO NOT CHANGE THIS
+\usepackage[submission]{aaai2027} % DO NOT CHANGE THIS
+\usepackage[hyphens]{url} % DO NOT CHANGE THIS
+\usepackage{graphicx} % DO NOT CHANGE THIS
+\urlstyle{rm} % DO NOT CHANGE THIS
+\def\UrlFont{\rm} % DO NOT CHANGE THIS
+\usepackage{natbib} % DO NOT CHANGE THIS AND DO NOT ADD OPTIONS
+\usepackage{caption} % DO NOT CHANGE THIS AND DO NOT ADD OPTIONS
+\usepackage{booktabs}
+\usepackage{amsmath}
+\frenchspacing % DO NOT CHANGE THIS
+
+\pdfinfo{
+/TemplateVersion (2027.1)
+}
+
+\setcounter{secnumdepth}{1}
+
+\title{WebGrader: Self-Evolving Executable Rewards for Web Development}
+\author{Anonymous Submission}
+\affiliations{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Reinforcement learning for web development is bottlenecked by the reward: a generated website can build, render, and look plausible while violating the requested behavior. Hand-written tests are executable but difficult to scale, whereas VLM and GUI-agent graders are autonomous but often judge from incomplete evidence. We introduce \textbf{WebGrader}, a self-evolving programming grader that compiles natural-language requirements into browser-executable Flow Contracts, records explicit visual, DOM, response, and persistent-state evidence, and evolves reusable verifier skills from residual failures. The frozen evolved grader then provides functional rewards for training an 8B web-generation policy. On WebGen-Bench, WebGrader-RL reaches \textbf{52.01\%} functional success, improving a matched VLM+base-script reward by 7.88 points and surpassing DeepSeek-v4-flash and o4-mini. On the independently scored WG-core-250 benchmark, it reaches \textbf{44.953}, outperforming DeepSeek-v4-flash, Qwen3-Coder-480B, and o4-mini. Across both evaluation systems, the trained 8B policy exceeds selected substantially larger and proprietary generators. Verifier tests and controlled interventions trace the gain to stronger target-state reach, evidence collection, and selective composition of evolved skills.
+\end{abstract}
+
+\section{Introduction}
+
+Large language models are moving software development from code completion toward complete application construction. Web development is a demanding setting for this transition: a website is simultaneously an executable program and an interactive, user-facing system. Useful generations must not only compile and look coherent, but also implement interaction logic, validation, state management, persistence, and cross-view behavior. Recent benchmarks therefore evaluate complete websites rather than isolated functions \cite{lu2025webgenbench,si2024design2code}.
+
+The central obstacle to reinforcement learning (RL) in this setting is verification. Conventional code generation can use deterministic input--output tests \cite{chen2021humaneval}, and repository repair can often reuse an existing test suite \cite{jimenez2023swebench}. A website, however, can render cleanly while a form bypasses validation, a filter returns the wrong records, or an edit disappears after refresh. These failures emerge only after a particular action sequence and can be established only from the resulting application state.
+
+An ideal web-development grader should consequently be both \emph{autonomous} and \emph{verifiable}. It should derive what to execute and inspect from an open-ended requirement without a hand-authored test for every application. Its verdict should nevertheless rest on replayable execution and explicit observations. Autonomy makes reward construction scalable; verifiability makes the reward suitable for optimization.
+
+Existing approaches rarely provide both. Fixed rules and scripts are reproducible, but expensive to author and limited to anticipated flows. Static and screenshot-based metrics scale more easily, yet reveal little about latent state transitions. LLM and GUI-agent graders can act on open-ended interfaces \cite{zhou2023webarena,koh2024visualwebarena,he2024webvoyager}, but typically entangle planning, evidence collection, and judgment in a free-form trajectory. They may stop before the decisive state, overlook persistence, or issue a verdict from insufficient evidence. Such uncertainty weakens both evaluation and RL.
+
+We introduce \textbf{WebGrader}, a self-evolving executable reward for web development. WebGrader translates a requirement into a structured Flow Contract, compiles the contract into browser actions, executes it on the generated website, and checks its consequences through screenshots, the DOM, browser responses, and durable application state. In this view, the website is a program, browser actions are test inputs, and observed states are test outputs.
+
+A fixed verifier inevitably inherits blind spots from its initial strategy. WebGrader therefore evolves localized skills rather than appending every discovered rule to a monolithic prompt. An offline meta-evaluator attributes residual failures to planning, action grounding, evidence collection, or judgment; proposes candidate skills; and promotes them only after Train screening and held-out Eval testing. The resulting skill graph expresses dependencies and conflicts, while a router activates only the skills relevant to each requirement. The graph is frozen before downstream RL.
+
+This reward materially changes the learned policy. On WebGen-Bench, WebGrader-RL improves functional success from 44.13\% with the same visual reward and base script to 52.01\%. On WG-core-250, which uses deterministic HTMLBench browser tests and a separate composite evaluator, it improves the matched base-script policy from 38.372 to 44.953. The trained 8B policy exceeds o4-mini and DeepSeek-v4-flash under both evaluators, and exceeds Qwen3-Coder-480B on WG-core-250. These results place reward construction---not only model scale or rollout volume---at the center of functional web generation.
+
+Our contributions are:
+\begin{itemize}
+    \item an executable web environment and Flow Contract representation that autonomously turn requirements into evidence-grounded browser tests;
+    \item a self-evolving verifier whose routed, conflict-aware skill graph improves test planning, execution, evidence collection, and judgment; and
+    \item a programming-grader reward that trains an 8B policy to outperform selected strong API and much larger models across two different web-generation evaluators.
+\end{itemize}
+
+\section{Related Work}
+
+\subsection{Reward Construction and Process Supervision}
+
+Program execution gives code generation a verifiable reward interface. HumanEval, MBPP, and APPS use input--output tests \cite{chen2021humaneval,austin2021mbpp,hendrycks2021apps}; EvalPlus expands sparse suites \cite{liu2023evalplus}; and SWE-bench reuses repository tests to validate patches \cite{jimenez2023swebench}. This interface is strong once a test exists, but open-ended website requirements do not arrive with executable oracles. Model-based alternatives trade this constraint for autonomy. G-Eval, MT-Bench, Prometheus, and RewardBench study open-ended learned judgment and its reliability \cite{liu2023geval,zheng2023llmjudge,kim2023prometheus,lambert2024rewardbench}. Rubrics as Rewards makes instance-specific criteria the on-policy signal \cite{gunjal2026rubrics}, and MLE-Agent-RL shows that reliable verifiers can let a small agent surpass much larger prompted models \cite{yang2026mleagentrl}. Yet a rubric or judge score can still be issued without establishing that the requested transition occurred.
+
+Process-reward work instead asks how to distribute supervision through a trajectory. iStar learns implicit action-level rewards from trajectory preferences \cite{liu2026istar}; Tree-GRPO extracts step-wise advantages from shared-prefix search \cite{ji2026treegrpo}; RLVMR rewards verifiable planning, exploration, and reflection behaviors \cite{zhang2026rlvmr}; and GVPO combines outcome verification with intermediate execution failures for coding agents \cite{dai2026gvpo}. T$^3$ likewise targets credit assignment under partially observed multi-turn interaction \cite{zou2026t3}. These methods improve optimization after a task signal or process signal has been specified. WebGrader addresses the prior construction problem: it derives action sequences and evidence obligations from a natural-language requirement, executes them, and uses observed browser state as the semantic basis of reward. Its checkpoints are therefore test obligations rather than free-form rationales or a learned process reward.
+
+\subsection{GUI Agentic RL and Interactive Environments}
+
+Interactive benchmarks make agent behavior reproducible through controlled environments and task-specific evaluators. WebArena, WorkArena, BrowserGym, and OSWorld provide web, enterprise, and desktop tasks with executable setup and scoring \cite{zhou2023webarena,drouin2024workarena,chezelles2024browsergym,xie2024osworld}. Mind2Web, SeeAct, WebVoyager, and VisualWebArena expose the complementary challenges of multimodal planning and action grounding \cite{deng2023mind2web,zheng2024seeact,he2024webvoyager,koh2024visualwebarena}. For website generation, Design2Code measures rendered fidelity \cite{si2024design2code}, WebGen-Bench pairs requirements with curated operation--expectation cases \cite{lu2025webgenbench}, and HTMLCure introduces deterministic browser tests for interactive HTML \cite{wu2026htmlcure}. These evaluators are auditable but depend on substantial task-specific engineering; free-form GUI judges are easier to deploy but can stop before the decisive state.
+
+Agentic RL increasingly scales the policy and environment side. WebRL uses a self-evolving curriculum \cite{qi2024webrl}, WebAgent-R1 trains multi-turn web interaction from outcomes \cite{wei2025webagentr1}, and AgentGym-RL stabilizes long-horizon training through staged interaction \cite{xi2026agentgymrl}. ComputerRL combines API and GUI actions with distributed desktop environments \cite{lai2026computerrl}; MobileRL uses difficulty-adaptive replay, filtering, and path-length shaping \cite{xu2026mobilerl}; WebGym scales realistic visual-web tasks \cite{bai2026webgym}; and DynaWeb adds imagined world-model rollouts \cite{ding2026dynaweb}. These advances make GUI-agent RL broader and more sample-efficient, while generally taking the success evaluator as given. WebGrader is complementary: it turns an open-ended website requirement into a replayable evaluator, then freezes that evaluator before policy training. This is the missing bridge between autonomous reward construction and verifiable execution.
+
+\section{Method}
+
+To close the gap between autonomous but weakly grounded model graders and verifiable but manually authored scripts, WebGrader compiles natural-language requirements into executable browser tests. Overall, it first materializes and runs the generated website, then evolves reusable verifier skills, and finally freezes the resulting programming grader to provide RL rewards.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{assets/webgrader_figure1_cropped.png}
+\caption{WebGrader bridges autonomy and verifiability. Unlike fixed-rule graders or VLM-based GUI graders, it automatically constructs executable evidence over visual, DOM, response, and persistent state, then returns the result as an RL signal.}
+\label{fig:overview}
+\end{figure}
+
+\subsection{Executable Web Environment}
+
+\paragraph{Project execution.}
+For a requirement $q$ and generated project $x$, the environment normalizes the layout, installs dependencies, builds a Vite application, serves it in an isolated process, and launches headless Chromium. State is reset between completions. Build and render outcomes are retained as evidence rather than silently repaired: model-caused failures receive a determinate zero reward, while infrastructure uncertainty is masked.
+
+\paragraph{Flow Contracts.}
+A Flow Contract is a structured test specification
+\[
+C=(P,A,a^\star,E,Q,M,w),
+\]
+where $P$ contains preconditions and fixtures, $A$ is an action sequence, $a^\star$ is the target action, $E$ contains evidence checkpoints, $Q$ specifies postconditions such as durability or cross-view consistency, $M$ lists mandatory observations, and $w$ is the flow's criticality weight. A flow is determinate only when it reaches $a^\star$ and collects enough evidence to support its postcondition. This prevents a fluent trajectory from being mistaken for an executed test.
+
+\paragraph{Three-stage verification.}
+Stage 1 maps $q$ to Flow Contracts and identifies the state transitions that distinguish success from failure. Stage 2 grounds each contract in the live DOM and compiles it into Playwright actions using roles, accessible names, labels, text, hierarchy, and current element state. It records before/after screenshots, DOM snapshots, visibility and value changes, URL, console and network events, and storage or refresh outcomes. Stage 3 judges only the resulting evidence and returns \textsc{Pass}, \textsc{Fail}, or \textsc{Inconclusive} with evidence pointers. It cannot retroactively invent an unexecuted action or unobserved state.
+
+\subsection{Self-Evolving Verifier}
+
+\paragraph{Residual-driven evolution.}
+WebGrader evolves the verifier's external reasoning structure rather than changing the base verifier model or the evaluated website. Starting from $B_0$, it runs the Train split and stores residual traces. A stronger offline meta-evaluator may inspect private ground truth during evolution only. Residuals are attributed to requirement decomposition, action grounding, evidence sufficiency, or semantic judgment.
+
+\paragraph{Skills, promotion, and routing.}
+For recurring residual clusters, the meta-evaluator proposes skills containing a trigger, a contract or execution transformation, evidence obligations, dependencies, conflicts, and regression cases. Inspired by mutation and selection in neural architecture search \cite{zoph2017nas}, each candidate undergoes local Train screening and promotion on disjoint Eval pages. It is retained only when it improves the promotion objective without violating clean-page or over-generation gates. Promoted skills form a directed graph: dependency edges encode prerequisites, composition edges connect compatible skills, and conflict edges suppress inconsistent strategies. A router retrieves and activates only the relevant nodes.
+
+\paragraph{Evolution stages.}
+Evolution proceeds in three frozen stages. S1 improves planner evidence checkpoints, dependency independence, and target-action grounding. S2 improves executable fixtures and robust live-DOM interaction. S3 improves evidence-grounded semantic judgment, particularly for durable and cross-view outcomes. The final graph is frozen before Test and RL, making both selection and downstream reward generation auditable.
+
+\paragraph{Evolution loop.}
+The loop in Figure~\ref{fig:evolution-loop} makes improvement an explicit search over verifier programs. Every accepted mutation has a triggering residual cluster, a local Train slice, a disjoint promotion score, and regression cases. Private labels guide only this offline search; neither the deployed grader nor the policy sees them. This separation lets the final reward remain requirement-conditioned while making the route from failure analysis to an accepted verifier change inspectable.
+
+\begin{center}
+\begin{minipage}{0.98\columnwidth}
+{\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}rp{0.84\columnwidth}@{}}
+\toprule
+1 & Run the current verifier on Train; store traces, evidence, and residual errors.\\
+2 & Attribute residuals to planning, grounding, evidence, or judgment.\\
+3 & Propose localized skills with triggers, transformations, dependencies, and conflicts.\\
+4 & Screen each candidate on its local Train slice and clean-page regressions.\\
+5 & Promote only candidates that improve the disjoint Eval objective.\\
+6 & Freeze the accepted stage; evaluate Test only after the graph is complete.\\
+\bottomrule
+\end{tabular}}
+\captionof{figure}{The residual-driven self-evolution procedure.}
+\label{fig:evolution-loop}
+\end{minipage}
+\end{center}
+
+\paragraph{Illustrative contract.}
+Consider a requirement that a newly created customer quote remain available after navigation and refresh. The planner establishes a seeded customer as $P$, identifies ``save quote'' as $a^\star$, and places create, navigate, return, and refresh operations in $A$. The executor must collect the save response, the created quote's identifier and value in the live DOM, the post-navigation list entry, and the refreshed state in $M$. The contract passes only if $Q$ establishes the same entity and values across these observations. A screenshot-only grader can reward the initial form; a free-form agent can stop after the success toast. The Flow Contract instead makes persistence the evidence obligation. When this pattern repeatedly fails, evolution can separately improve fixture creation, target-action grounding, or the durable-state judgment, then reuse those skills for other applications.
+
+\subsection{Programming Grader for RL}
+
+Let $\mathcal{D}$ be the determinate flows for a completion and $v_f$ the verdict for flow $f$. The interaction score is
+\[
+I=\frac{\sum_{f\in\mathcal{D}}w_f[v_f=\mathrm{pass}]}
+        {\sum_{f\in\mathcal{D}}w_f}.
+\]
+Inconclusive flows are masked, except when failure to reach the target is attributable to the generated website. A completion is masked when determinate flow weight is below 50\% of requested weight. This separates evaluator uncertainty from model-caused failure.
+
+We combine $I\in[0,1]$ with appearance score $A\in[0,5]$:
+\begin{align}
+R_{\mathrm{base}} &= 0.70(5I)+0.30A,\\
+g(A) &= 0.25+0.75(A/5),\\
+R &= \operatorname{clip}_{[0,5]}\left(R_{\mathrm{base}}g(A)\right).
+\end{align}
+The multiplicative gate prevents a functionally partial but visually degenerate page from receiving a high score. GPT-5.4-mini supplies the training-time appearance reward, and DeepSeek-v4-flash implements the frozen three-stage verifier.
+
+\section{Experiments}
+
+\subsection{Benchmarks and Metrics}
+
+\paragraph{WebGen-Bench.}
+The public WebGen-Bench test set contains 101 website requirements and 647 manually curated functional cases \cite{lu2025webgenbench}. Official evaluation uses GPT-5.4 for appearance and UI-agent judgments. We report valid render rate (VRR), average appearance score (AAS, 1--5), and the weighted functional success rate
+\[
+\mathrm{FSR}=\frac{N_{\mathrm{yes}}+0.5N_{\mathrm{partial}}}{647}.
+\]
+
+\paragraph{WG-core-250.}
+We additionally use a fixed 250-task subset of HTMLBench-400 \cite{wu2026htmlcure}, containing applications and UI components (50), games (55), data visualization (35), content pages (35), landing pages (40), and portfolios (35). HTMLBench Full combines deterministic browser test-case pass rate (TC\%) with renderability, GPT-5.4 keyframe visual quality, functionality, interactivity, and code quality:
+\[
+\mathrm{Score}=\mathrm{Rend}_{10}+\mathrm{Vis}_{20}+
+\mathrm{Func}_{55/65}+\mathrm{Inter}_{10/0}+\mathrm{Code}_{5}.
+\]
+The two main benchmarks therefore test the learned policy through different functional evaluators: a UI agent on WebGen-Bench and deterministic browser cases on WG-core-250.
+
+\paragraph{Verifier analysis benchmark.}
+WebGen-Verifier-100 is built from 100 public WebGen-Instruct queries and accepted React/Vite applications. Page-level Train/Eval/Test splits contain 60/20/20 clean pages and 461/157/160 behaviorally qualified single-fault pages. The 20-page Test set therefore contains 20 clean and 160 faulty executions. It is used only to analyze the frozen verifier, with fault recall, clean specificity, precision, balanced accuracy, weighted recall, and inconclusive rate. Full construction details are in the supplement.
+
+\subsection{Experimental Setup}
+
+All trainable systems use the same Qwen3-8B WebGen SFT initialization \cite{yang2025qwen3}. RL uses VERL/HybridFlow \cite{sheng2024hybridflow}, GRPO \cite{shao2024deepseekmath}, and vLLM rollouts. Training uses 600 public WebGen queries with the SFT system and user prompts. Each of 100 effective updates samples eight completions for each of four queries, or 32 websites per update. The learning rate is $2\times10^{-6}$, prompt and response limits are 4,096 and 16,384 tokens, and the seed is 20260707.
+
+Training runs on one node with eight NVIDIA A100-SXM4 80GB GPUs under Ubuntu 20.04.5 and Kubernetes. Browser evaluation uses Node.js 20.19.5, Playwright 1.55.0, and headless Chromium 148.0.7729.0, with 1280$\times$800 render and 1280$\times$900 interaction viewports. The 100-update run consumes 49.07 allocated GPU-hours including resampling and rejected batches.
+
+Controlled baselines share the initialization and training framework. GUI-RL uses a model-based interaction reward; VLM+GUI-RL adds appearance judgment; VLM+Base-Script-RL retains the same VLM appearance reward but replaces the evolved WebGrader with its unevolved base script. This last comparison directly isolates verifier evolution. We also evaluate strong external generators under the same benchmark pipelines.
+
+\subsection{Main Results}
+
+\begin{table*}[t]
+\centering
+{\small
+\setlength{\tabcolsep}{7.0pt}
+\begin{tabular}{lrrr@{\hspace{13pt}}rr}
+\toprule
+& \multicolumn{3}{c}{WebGen-Bench} & \multicolumn{2}{c}{WG-core-250}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-6}
+Method & VRR $\uparrow$ & AAS $\uparrow$ & FSR (\%) $\uparrow$ & Full Score $\uparrow$ & TC\% $\uparrow$\\
+\midrule
+\multicolumn{6}{l}{\emph{Controlled training comparison}}\\
+Qwen3-8B base & 90.10 & 1.51 & 14.92 & 31.160 & 27.418\\
+WebGen SFT & 62.38 & 2.19 & 33.62 & 32.388 & 25.640\\
+GUI-RL & 96.04 & 3.15 & 41.96 & 38.120 & 33.861\\
+VLM+GUI-RL & 100.00 & 3.43 & 42.66 & 37.746 & 29.345\\
+VLM+Base-Script-RL & 100.00 & 3.46 & 44.13 & 38.372 & 33.525\\
+\textbf{WebGrader-RL (8B)} & \textbf{100.00} & \textbf{3.48} & \textbf{52.01} & \textbf{44.953} & \textbf{39.931}\\
+\midrule
+\multicolumn{6}{l}{\emph{External generator context}}\\
+o4-mini & 89.11 & 2.49 & 40.65 & 39.068 & 31.668\\
+DeepSeek-v4-flash & 93.07 & 2.95 & 47.91 & 43.684 & 36.103\\
+Qwen3-Coder-480B & 94.06 & 3.32 & 53.25 & 42.504 & 36.328\\
+GPT-5.4-mini & 89.11 & 3.27 & 52.32 & 49.636 & 42.277\\
+Claude Opus 4.8 & 100.00 & 3.96 & 68.20 & 50.460 & 45.653\\
+GPT-5.5 & 90.10 & 3.78 & 62.44 & 52.280 & 47.783\\
+\bottomrule
+\end{tabular}}
+\caption{Main results under two independent functional evaluators. WebGen-Bench uses GPT-5.4 UI-agent judgments; WG-core-250 uses deterministic HTMLBench browser tests. The main paper reports benchmark-level metrics only; complete outcome counts and component scores are provided in the supplement.}
+\label{tab:main-results}
+\end{table*}
+
+\paragraph{Self-evolution changes the reward, not merely the optimizer.}
+The WebGen-Bench columns of Table~\ref{tab:main-results} provide a direct controlled attribution. With identical 100\% VRR and nearly identical appearance quality, replacing the base script with evolved WebGrader raises FSR from 44.13\% to \textbf{52.01\%}, a gain of 7.88 points. WebGrader-RL also improves over SFT by 18.39 points and over VLM+GUI-RL by 9.35 points.
+
+\paragraph{The gain transfers across evaluators.}
+In the WG-core-250 columns of Table~\ref{tab:main-results}, WebGrader-RL raises the matched base-script score by 6.581, the 8B base score by 13.793, and the WebGen SFT score by 12.565, while outperforming GUI-RL by 6.833 and VLM+GUI-RL by 7.207. Its strongest component is functional correctness (22.509; full decomposition in the supplement), consistent with the reward's purpose. Because WG-core uses deterministic browser cases rather than the WebGen UI-agent evaluator, the gain reflects evaluator transfer rather than tuning to one scoring procedure.
+
+\paragraph{An 8B policy competes across model scales.}
+WebGrader-RL surpasses o4-mini by 11.36 FSR points and DeepSeek-v4-flash by 4.10 on WebGen-Bench, while lying within 0.31 of GPT-5.4-mini and 1.24 of Qwen3-Coder-480B. On WG-core-250, it surpasses o4-mini by 5.885, DeepSeek-v4-flash by 1.269, and Qwen3-Coder-480B by 2.449. The policy therefore exceeds o4-mini and DeepSeek-v4-flash under both evaluation systems despite having only 8B parameters.
+
+\subsection{Analysis: Why Does the Reward Work?}
+
+We organize the analysis as a causal chain: the matched reward changes downstream behavior, the evolved grader is more accurate, execution traces identify the operative mechanism, controlled interventions isolate evolution, and independent evaluators test transfer.
+
+\paragraph{1. Downstream gain: the matched reward improves behavior.}
+The controlled base-script comparison improves every WebGen-Bench category (Table~\ref{tab:category-attribution}). Gains range from 4.73 points for data management to 15.20 for design validation, showing that evolution does not exploit a single task type.
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{3.8pt}
+\begin{tabular}{lrrr}
+\toprule
+Category & Base script & WebGrader & Gain\\
+\midrule
+Content presentation & 54.31 & \textbf{63.80} & +9.49\\
+User interaction & 41.69 & \textbf{48.20} & +6.51\\
+Data management & 41.88 & \textbf{46.61} & +4.73\\
+Functional testing & 30.68 & \textbf{36.00} & +5.32\\
+Data display & 55.11 & \textbf{61.60} & +6.49\\
+Design validation & 66.80 & \textbf{82.00} & +15.20\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{FSR (\%) for matched VLM+Base-Script-RL and WebGrader-RL.}
+\label{tab:category-attribution}
+\end{center}
+
+\paragraph{2. Grader accuracy: evolution improves recall and specificity.}
+On the frozen 20-page Test set, WebGrader detects 136/160 faults while accepting 19/20 clean pages (Table~\ref{tab:verifier}). Relative to the original script, evolution raises fault recall by 20 points and clean specificity by 15, while reducing inconclusive outcomes from 13.3\% to 3.9\%. Precision reaches 99.3\%, so broader coverage does not come from indiscriminate failure prediction.
+
+\begin{center}
+\begin{minipage}{\columnwidth}
+\centering
+{\small
+\setlength{\tabcolsep}{3.0pt}
+\begin{tabular}{lrrrr}
+\toprule
+Verifier & Spec. & Recall & Prec. & Inc.\\
+\midrule
+Rule grader & 90.0 & 20.0 & 94.1 & 5.0\\
+GUI grader & 80.0 & 60.0 & 96.0 & 15.0\\
+Original script & 80.0 & 65.0 & 96.3 & 13.3\\
+\textbf{WebGrader} & \textbf{95.0} & \textbf{85.0} & \textbf{99.3} & \textbf{3.9}\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Verifier performance on Test; all values are percentages. ``Inc.'' is inconclusive rate.}
+\label{tab:verifier}
+\end{minipage}
+\end{center}
+
+\paragraph{3. Execution mechanism: reach the target and collect decisive evidence.}
+Mechanistic diagnostics locate the largest gains in strong evidence collection (+15.6), required-observation coverage (+14.9), flow reach (+14.4), and target-action execution (+13.6; Table~\ref{tab:diagnostics}). Thus the final judge receives stronger evidence because the verifier reaches and observes the decisive state.
+
+\begin{center}
+\begin{minipage}{\columnwidth}
+\centering
+{\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrr}
+\toprule
+Execution diagnostic & Original & Evolved & Gain\\
+\midrule
+Executor success & 90.0 & 98.9 & +8.9\\
+Flow reached & 74.2 & 88.6 & +14.4\\
+Target action executed & 78.1 & 91.7 & +13.6\\
+Strong evidence collected & 71.6 & 87.2 & \textbf{+15.6}\\
+Must-collect coverage & 75.4 & 90.3 & +14.9\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Execution diagnostics (\%) on the verifier analysis benchmark.}
+\label{tab:diagnostics}
+\end{minipage}
+\end{center}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{assets/visual_success_functional_failure_trace.png}
+\caption{A real replayed execution where visual plausibility and functional correctness diverge. The generated data-management page renders cleanly and produces a positive success toast after the target \emph{Add} action. The Flow Contract also checks the required postcondition: the table remains at four rows and contains no ``Test Record,'' so the executable verdict is \textsc{Fail}.}
+\label{fig:trace-case}
+\end{figure*}
+
+\paragraph{A real trace exposes the visual--functional gap.}
+Figure~\ref{fig:trace-case} shows fault \texttt{sft600\_0092\_b05}. A screenshot judge sees a polished interface and an explicit success message. The recorded contract trace establishes the opposite outcome: the target action executed, yet the row count is $4\!\rightarrow\!4$ and the requested record is absent. This is precisely the signal WebGrader adds beyond appearance reward.
+
+\paragraph{Execution gains concentrate on latent, stateful behavior.}
+Table~\ref{tab:slices} decomposes the 160 Test faults. Evolution gains more on latent than immediately visible failures (+20.6 vs.\ +15.8), more on stateful than stateless failures (+21.3 vs.\ +15.8), and peaks at +25.0 for depth-2--3 action chains. By semantic family, the largest gains are validation/authentication (+29.2), CRUD (+28.6), and state/persistence (+24.0). These behaviors require the grader to establish a precondition, execute the intended action, and inspect its consequences.
+
+\begin{center}
+\begin{minipage}{\columnwidth}
+\centering
+{\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrr}
+\toprule
+Fault slice ($n$) & Original & Evolved & Gain\\
+\midrule
+Immediately visible (19) & .789 & .947 & +.158\\
+Latent (141) & .631 & .837 & +.206\\
+Stateless (38) & .737 & .895 & +.158\\
+Stateful (122) & .623 & .836 & +.213\\
+Depth 1 (15) & .800 & .933 & +.133\\
+Depth 2--3 (88) & .625 & .875 & \textbf{+.250}\\
+Depth 4+ (57) & .649 & .789 & +.140\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Test fault recall by observability, state dependence, and interaction depth.}
+\label{tab:slices}
+\end{minipage}
+\end{center}
+
+\begin{center}
+\centering
+{\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lrrrr}
+\toprule
+Fault family & $n$ & Original & Evolved & Gain\\
+\midrule
+Validation/auth & 24 & .583 & .875 & +.292\\
+State/persistence & 50 & .620 & .860 & +.240\\
+CRUD & 7 & .571 & .857 & +.286\\
+Calculation & 16 & .625 & .813 & +.188\\
+Search/filter/sort & 21 & .714 & .810 & +.096\\
+Data binding & 19 & .684 & .789 & +.105\\
+Cross-view & 23 & .739 & .913 & +.174\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Test fault recall by semantic family.}
+\label{tab:fault-families}
+\end{center}
+
+\paragraph{4. Evolution: selective composition, not token volume.}
+On the same 50-case Eval budget, a flat prompt applies every discovered rule and consumes 128.5K tokens, yet improves macro-F1 by less than one point over $B_0$ (Table~\ref{tab:budget}). A routed skill graph reaches .9037, and conflict handling further raises F1 to .9248 at 126.7K tokens. The router activates only 1.46 skills per case, with 84.2\% precision, 88.6\% recall, and a 1.1\% invalid-activation rate.
+
+\begin{center}
+\begin{minipage}{\columnwidth}
+\centering
+{\small
+\setlength{\tabcolsep}{3.1pt}
+\begin{tabular}{lrrrrr}
+\toprule
+Structure & F1 & Rec. & Spec. & Inc. & Tokens\\
+\midrule
+$B_0$ & .7813 & .76 & .80 & .18 & 99.5K\\
+Flat rules & .7896 & .76 & .80 & .16 & 128.5K\\
+Skill graph & .9037 & .88 & .92 & .06 & 126.1K\\
+Graph + conflicts & \textbf{.9248} & \textbf{.92} & \textbf{.92} & \textbf{.04} & 126.7K\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Matched-budget structure comparison on 50 Eval cases.}
+\label{tab:budget}
+\end{minipage}
+\end{center}
+
+\paragraph{Skill interventions have measurable effects.}
+We disable one promoted skill at a time on the same 60 cases (Table~\ref{tab:loo}). Removing a skill changes 8--14 verdicts and causes a net loss of 3--7 correct cases, whereas repeating the unchanged grader changes only 2/60. Explicit evidence checkpoints make the largest net contribution, followed by target-action grounding and executable fixtures. All measured skills have positive net effects.
+
+\begin{center}
+\begin{minipage}{\columnwidth}
+\centering
+{\small
+\setlength{\tabcolsep}{3.3pt}
+\begin{tabular}{lrrr}
+\toprule
+Disabled skill & Changes & Necessary/Harmful & Net\\
+\midrule
+S1 evidence & 14 & 9/2 & +7\\
+S1 dependency & 11 & 7/2 & +5\\
+S1 target action & 10 & 7/1 & +6\\
+S2 fixtures & 13 & 8/2 & +6\\
+S3 rule R0-01 & 8 & 5/1 & +4\\
+S3 rule R0-05 & 7 & 4/1 & +3\\
+\bottomrule
+\end{tabular}}
+\captionof{table}{Leave-one-skill-out interventions on 60 cases. ``Necessary'' counts correct verdicts lost; ``harmful'' counts errors repaired after disabling the skill.}
+\label{tab:loo}
+\end{minipage}
+\end{center}
+
+\paragraph{The evolution stages are complementary.}
+Starting from 104/160 detected faults, S1 planning and evidence recovers a net 15, S2 execution adds 9, and S3 evidence-grounded judgment adds 8, ending at 136/160. Clean specificity rises simultaneously from 80\% to 95\%. Planning contributes the largest first gain, but neither better interaction nor better judgment is redundant; full stage-wise transitions are reported in the supplement.
+
+\paragraph{Promotion is held out.}
+Candidate selection is performed on disjoint Eval pages, not on Test. The initial reusable skill set raises Eval F1 from .8425 to .8917; later candidates M03 and M04 reach .9286 and .9479, respectively. M04 is promoted because it simultaneously improves recall, evidence sufficiency, grounding, and over-generation, after which the graph is frozen. The complete promotion ledger appears in the supplement.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=0.98\textwidth]{assets/training_execution_cost_profile.png}
+\caption{Training and execution cost through checkpoint 100. Left: cumulative GPU-hours amortized from the audited effective-path and logged-run endpoint totals; the 4.20 GPU-hour gap is resampling and rejected-batch work. Right: the measured execution funnel retains 93.44\% valid rewards and 91.50\% rendered pages across 3,200 rollouts. The run executes 3,712 reward jobs, 12,124 browser flows, and 35,500 successful API calls.}
+\label{fig:cost-profile}
+\end{figure*}
+
+\paragraph{5. Transfer and scale: skills generalize beyond inducing pages.}
+Individual skills activate across 6--10 application categories and 6--8 flow families. Fixtures transfer across all ten categories and repair 13 cases, while evidence obligations deliver the largest local lift (+.128). This cross-application reuse connects verifier evolution to the broad downstream category gains in Table~\ref{tab:category-attribution}; per-skill counts are reported in the supplement.
+
+\paragraph{The executable reward remains dense at practical scale.}
+Figure~\ref{fig:cost-profile} connects training allocation to browser execution. Across 3,200 rollout websites, 2,990 (93.44\%) receive valid rewards; 2,937 build and 2,928 render successfully. Model-caused failures remain valid zero rewards, so coverage does not come from discarding difficult generations. Reaching checkpoint 100 consumes 49.07 allocated GPU-hours and executes 12,124 interactive flows. The 35,500 recorded API calls further separate context-intensive test generation from frequent, short flow-level judgment; detailed call and token accounting appears in the supplement.
+
+\paragraph{The attribution evidence converges.}
+The controlled downstream comparison first isolates the evolved reward from initialization, optimizer, visual reward, and rendering quality. The matched-budget experiment then rules out extra tokens as the explanation. Execution diagnostics locate the gain before the final verdict, specifically in reaching target states and collecting required evidence. Leave-one-skill-out interventions show that localized skills are individually necessary beyond repeated-run drift, while semantic slices show the largest gains precisely where shallow visual grading is weakest. Finally, held-out promotion, cross-category skill reuse, and gains under two independent downstream evaluators show that the improvement is reusable rather than confined to the pages or scoring procedure that induced it. Together, these results support a specific mechanism: WebGrader improves the policy by converting open-ended requirements into better grounded executable tests and composing the right verification skills for each flow.
+
+\section{Discussion}
+
+\paragraph{Reward construction is itself a learning problem.}
+Website generation scales faster than manually authored verification. WebGrader therefore improves the missing test itself: private labels select localized verifier skills offline, the graph is frozen, and the policy then receives repeatable requirement-conditioned rewards without seeing those labels. This separation converts scarce diagnostic supervision into reusable reward programs over thousands of rollouts.
+
+\paragraph{Autonomy and verifiability are complementary.}
+The language model interprets requirements and composes relevant skills; the browser program establishes whether the target action occurred and its consequence persisted. Flow Contracts connect these roles and prevent plausible descriptions from replacing unobserved transitions. The policy never consumes contracts directly, but learns from their distinction between visually convincing pages and applications that complete the requested behavior, explaining the gains in stateful flows and under the independent WG-core evaluator.
+
+\paragraph{Executable traces make reward errors actionable.}
+A scalar reward reveals neither which action failed nor which postcondition remained unverified. WebGrader preserves the contract, grounded action, before/after state, and final evidence pointer, so failures can be localized to planning, interaction, observation, or judgment. The same trace structure supports skill discovery, held-out promotion, and later audit, connecting reward improvement to observable mechanism rather than opaque score tuning. The modular environment can continue to expand through new fixtures, action adapters, evidence collectors, and skill nodes.
+
+\section{Conclusion}
+
+WebGrader turns open-ended website requirements into executable rewards by combining Flow Contracts, browser traces, and a self-evolving skill graph. The resulting 8B policy reaches 52.01\% FSR on WebGen-Bench and 44.953 on WG-core-250, with controlled comparisons and execution diagnostics attributing the gains to evidence-grounded interaction and selective skill composition.
+
+\bibliography{references}
+
+\end{document}
